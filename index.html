@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SCRYER — feedback visualizer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><b>SCRYER</b><span>feedback visualizer</span></div>
+    <div class="group">
+      <span class="lbl">audio</span>
+      <button id="mic">Mic</button>
+      <button id="afile">File…</button>
+      <button id="aoff">Off</button>
+      <span id="astatus" class="dim">off</span>
+    </div>
+    <div class="group">
+      <button id="rec" title="R">● Rec</button>
+      <button id="outwin" title="O">Output window</button>
+      <button id="fs" title="F">Fullscreen</button>
+    </div>
+    <div class="group">
+      <button id="midi">MIDI</button>
+      <button id="learn" disabled>Learn</button>
+    </div>
+    <div class="group">
+      <span class="lbl">slots</span>
+      <button class="slot">1</button><button class="slot">2</button><button class="slot">3</button><button class="slot">4</button>
+      <button id="rand" title="Z">Random</button>
+      <button id="clear" title="X">Clear</button>
+    </div>
+    <span id="msg" class="dim"></span>
+    <span id="fps" class="dim"></span>
+  </header>
+
+  <main>
+    <section class="stage">
+      <div class="screen">
+        <canvas id="out"></canvas>
+        <div id="hint" class="hint">Press <b>Mic</b> or drop an audio file here so the picture listens.</div>
+      </div>
+      <div class="deck">
+        <label class="chan"><span class="tag">A</span><select id="srcA"></select></label>
+        <div class="meters" id="meters"></div>
+        <label class="chan"><span class="tag">B</span><select id="srcB"></select></label>
+      </div>
+      <div class="clips">
+        <h3>Clips <span class="dim">record the output, then feed it back in</span></h3>
+        <ul id="clips"></ul>
+      </div>
+    </section>
+    <aside class="panel" id="panel"></aside>
+  </main>
+
+  <footer class="keys">
+    R record · X clear · F fullscreen · O output · Z random · 1–4 slots, Shift+1–4 saves ·
+    drop a video, image or audio file on the picture · double-click a slider to reset it
+  </footer>
+
+  <input type="file" id="fileIn" accept="video/*,image/*" hidden>
+  <input type="file" id="audioIn" accept="audio/*" hidden>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
