@@ -1,6 +1,7 @@
 import { VS, GEN_NAMES, genFS, MEDIA_FS, FEEDBACK_FS, PRESENT_FS } from './shaders.js';
 import { AudioIn } from './audio.js';
 import { PARAMS, GROUPS, MOD_SOURCES, LFO_SHAPES, Mods } from './params.js';
+import { LOOKS } from './looks.js';
 
 const W = 1280, H = 720;
 const $ = (s) => document.querySelector(s);
@@ -87,7 +88,7 @@ const audio = new AudioIn();
 const mods = new Mods();
 const selects = { blend: 'mix', mirror: 'off', lfo1shape: 'sine', lfo2shape: 'tri' };
 const SELECT_DEFS = {
-  mirror: { label: 'Mirror', group: 'loop', options: ['off', 'mirror x', 'mirror xy', 'kaleido 6', 'kaleido 8'] },
+  mirror: { label: 'Mirror', group: 'out', options: ['off', 'mirror x', 'mirror xy', 'kaleido 6', 'kaleido 8'] },
   blend: { label: 'Blend', group: 'mix', options: ['mix', 'add', 'lighten', 'difference'] },
   lfo1shape: { label: 'LFO 1 shape', group: 'lfo', options: LFO_SHAPES },
   lfo2shape: { label: 'LFO 2 shape', group: 'lfo', options: LFO_SHAPES },
@@ -423,6 +424,7 @@ function randomize() {
     if (p.id === 'inject') st.base = 0.08 + Math.random() * 0.4;
     if (p.id === 'key') st.base = Math.random() < 0.6 ? 0 : Math.random() * 0.5;
     if (p.id === 'tear') st.base = Math.random() < 0.6 ? 0 : Math.random();
+    if (p.id === 'desync') st.base = Math.random() < 0.75 ? 0 : Math.random() * 0.6;
     st.src = Math.random() < 0.35 ? pick(MOD_SOURCES.slice(1)) : 'none';
     st.amt = st.src === 'none' ? 0 : (Math.random() * 2 - 1) * 0.5;
   }
@@ -434,6 +436,26 @@ function clearLoop() {
   for (const t of fb) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.clear(gl.COLOR_BUFFER_BIT); }
 }
 $('#rand').onclick = randomize;
+
+// Looks: reset to defaults, then apply the look's values.
+const lookSel = $('#look');
+lookSel.innerHTML = `<option value="">look…</option>${Object.keys(LOOKS).map((k) => `<option>${k}</option>`).join('')}`;
+function applyLook(name) {
+  const L = LOOKS[name];
+  if (!L) return;
+  for (const p of PARAMS) Object.assign(mods.state[p.id], { base: p.def, src: 'none', amt: 0 });
+  for (const [id, val] of Object.entries(L.params)) {
+    const [base, src = 'none', amt = 0] = Array.isArray(val) ? val : [val];
+    Object.assign(mods.state[id], { base, src, amt });
+  }
+  Object.assign(selects, L.selects);
+  L.gens.forEach((g, i) => { channels[i].sel = `gen:${g}`; });
+  syncUI();
+  refreshSources();
+  clearLoop();
+  msg(L.note);
+}
+lookSel.onchange = () => applyLook(lookSel.value);
 $('#clear').onclick = clearLoop;
 
 // ---------------------------------------------------------------- keys
@@ -510,13 +532,13 @@ function loop(now) {
   feedbackProg.use().i('uPrev', 0).i('uA', 1).i('uB', 2).v2('uRes', W, H)
     .f('uTime', clock).f('uXfade', v.xfade).f('uFeedback', v.feedback)
     .f('uZoom', v.zoom).f('uRot', v.rotate).f('uDrift', v.drift).f('uHue', v.hue)
-    .f('uWarp', v.warp).f('uSmear', v.smear).f('uBands', v.bands).f('uTear', v.tear)
+    .f('uWarp', v.warp).f('uSmear', v.smear).f('uBands', v.bands).f('uTear', v.tear).f('uSplit', v.split).f('uSteps', v.steps)
     .f('uInject', v.inject).f('uKey', v.key).i('uBlend', BLEND[selects.blend]);
   draw();
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   bindTex(0, next.tex);
-  presentProg.use().i('uTex', 0).v2('uRes', W, H).i('uMirror', MIRROR[selects.mirror]);
+  presentProg.use().i('uTex', 0).v2('uRes', W, H).i('uMirror', MIRROR[selects.mirror]).f('uTime', clock).f('uDesync', v.desync);
   draw();
   fbIndex = 1 - fbIndex;
 

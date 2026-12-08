@@ -91,6 +91,57 @@ void main() {
   c = smoothstep(0.15, 0.85, c);              // push toward primaries
   o = vec4(c * (0.7 + uLevel * 0.6), 1.0);
 }`,
+  // Mirrored shapes that shrink toward the centre, leaving stepped rainbow outlines.
+  diamonds: `
+void main() {
+  vec2 p = P() / uScale;
+  p.x = abs(p.x);
+  float rowq = floor(p.y * 14.0) / 14.0;
+  vec3 col = vec3(0.0);
+  for (int i = 0; i < 7; i++) {
+    float k = float(i) / 7.0;
+    float s = fract(k - uTime * 0.15);
+    float size = s * 1.6;
+    vec2 q = p;
+    q.x += abs(rowq) * (1.0 - s) * (0.3 + uBass * 0.5);
+    float d = q.x + abs(q.y - 0.1 * size) - size;
+    float edge = smoothstep(0.05 + uLevel * 0.04, 0.0, abs(d));
+    vec3 c = smoothstep(0.1, 0.9, pal(k + uTime * 0.05 + uMid * 0.3));
+    col = max(col, c * edge * smoothstep(0.0, 0.15, s));
+  }
+  float core = smoothstep(0.02, 0.0, p.x + abs(p.y) - 0.25 - uBass * 0.15);
+  col = mix(col, mix(vec3(1.0, 0.35, 0.85), vec3(1.0, 0.75, 0.95), p.y * 1.5 + 0.5), core);
+  o = vec4(col, 1.0);
+}`,
+  // Thin chevron lines; red, green and blue each run a little late.
+  neon: `
+void main() {
+  vec2 p = P() / uScale;
+  vec2 q = vec2(abs(p.x), p.y);
+  vec3 col = vec3(0.0);
+  for (int ch = 0; ch < 3; ch++) {
+    float t = uTime * 0.6 + float(ch) * (0.15 + uMid * 0.25);
+    float v = q.x * (1.2 + 0.3 * sin(t * 0.3)) - q.y;
+    float x = q.x * 1.2 + q.y;
+    float a = abs(fract(v * 1.5 - t) - 0.5);
+    float b = abs(fract(x * 1.2 + t * 0.7) - 0.5);
+    float w = 0.012 + uBass * 0.025;
+    float line = smoothstep(w, 0.0, a) + smoothstep(w, 0.0, b) * 0.6 + smoothstep(w * 3.0, 0.0, a) * 0.1;
+    col += line * vec3(ch == 0, ch == 1, ch == 2);
+  }
+  o = vec4(col * (0.8 + uLevel), 1.0);
+}`,
+  // 1-bit noise: sparse specks when quiet, dense static when loud. Scale stretches it into dashes.
+  static: `
+void main() {
+  vec2 px = uv * uRes;
+  float stretch = 1.0 + uScale * 6.0;
+  vec2 cell = floor(px / vec2(stretch, 2.0));
+  float n = hash(cell + floor(uTime * 12.0) * 17.31);
+  float flow = fbm(vec2(uv.x * 3.0, uv.y * 24.0) + vec2(uTime * 0.4, 0.0));
+  float th = mix(0.9, 0.35, clamp(0.25 + uBass * 0.6 + uLevel * 0.3, 0.0, 1.0));
+  o = vec4(vec3(step(th, n * 0.55 + flow * 0.6)), 1.0);
+}`,
   scope: `
 void main() {
   vec2 p = P();
@@ -129,7 +180,7 @@ in vec2 uv;
 out vec4 o;
 uniform sampler2D uPrev, uA, uB;
 uniform vec2 uRes;
-uniform float uTime, uXfade, uFeedback, uZoom, uRot, uDrift, uHue, uWarp, uInject, uKey, uSmear, uBands, uTear;
+uniform float uTime, uXfade, uFeedback, uZoom, uRot, uDrift, uHue, uWarp, uInject, uKey, uSmear, uBands, uTear, uSplit, uSteps;
 uniform int uBlend;
 vec3 hue(vec3 c, float a) {
   const vec3 k = vec3(0.57735);
@@ -140,7 +191,8 @@ void main() {
   float asp = uRes.x / uRes.y;
   vec2 c = uv - 0.5;
   c.x *= asp;
-  c *= 1.0 - uZoom * 0.04;
+  // steps: rows further from the middle zoom harder, so trails come out as stairs
+  c *= 1.0 - uZoom * 0.04 * (1.0 + floor(abs(c.y) * 10.0) * uSteps * 0.5);
   float a = uRot * 0.04;
   c = mat2(cos(a), -sin(a), sin(a), cos(a)) * c;
   c += uDrift * 0.006 * vec2(cos(uTime * 0.31), sin(uTime * 0.43));
@@ -156,7 +208,9 @@ void main() {
   float lx = dot(texture(uPrev, q + vec2(px.x, 0)).rgb - texture(uPrev, q - vec2(px.x, 0)).rgb, vec3(0.333));
   float ly = dot(texture(uPrev, q + vec2(0, px.y)).rgb - texture(uPrev, q - vec2(0, px.y)).rgb, vec3(0.333));
   q += vec2(-ly, lx) * uSmear * 0.02;
-  vec3 fb = texture(uPrev, q).rgb;
+  // split: red runs ahead, blue lags behind
+  vec2 so = (q - 0.5) * uSplit * 0.012;
+  vec3 fb = vec3(texture(uPrev, q + so).r, texture(uPrev, q).g, texture(uPrev, q - so).b);
   fb = hue(fb, uHue * 0.15);
   // bands: brightness re-drawn as palette contours
   float lum = dot(fb, vec3(0.299, 0.587, 0.114));
@@ -165,7 +219,7 @@ void main() {
   fb *= 1.0 - pow(10.0, -2.3 * uFeedback);
 
   vec3 src = mix(texture(uA, uv).rgb, texture(uB, uv).rgb, uXfade);
-  float l = dot(src, vec3(0.299, 0.587, 0.114));
+  float l = max(src.r, max(src.g, src.b));   // brightest channel, so pure red/blue lines key in too
   float m = uInject * (uKey < 0.001 ? 1.0 : smoothstep(uKey, uKey + 0.08, l));
   vec3 r;
   if (uBlend == 0)      r = mix(fb, src, m);
@@ -175,7 +229,7 @@ void main() {
   o = vec4(clamp(r, 0.0, 1.0), 1.0);
 }`;
 
-// To the screen, with optional mirror / kaleidoscope fold.
+// To the screen: lost-sync damage, then optional mirror / kaleidoscope fold.
 export const PRESENT_FS = `#version 300 es
 precision highp float;
 in vec2 uv;
@@ -183,17 +237,36 @@ out vec4 o;
 uniform sampler2D uTex;
 uniform vec2 uRes;
 uniform int uMirror;
+uniform float uTime, uDesync;
+float h1(float x) { return fract(sin(x * 12.9898) * 43758.5453); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
+  float d = uDesync;
+  float line = floor(uv.y * 240.0);
+  float fr = floor(uTime * 30.0);
   vec2 p = uv;
+  if (d > 0.001) {
+    p.x += (h1(line * 1.7 + fr * 13.1) - 0.5) * d * d * 0.05 + sin(uv.y * 40.0 + uTime * 7.0) * d * 0.006;
+    p.x += step(1.0 - d * 0.08, h1(floor(uv.y * 20.0) + fr * 3.3)) * (h1(fr) - 0.5) * 0.3;
+    if (d > 0.5) p.y = fract(p.y + uTime * (d - 0.5) * 0.8);
+  }
   if (uMirror == 1) p.x = p.x > 0.5 ? 1.0 - p.x : p.x;
   else if (uMirror == 2) p = vec2(p.x > 0.5 ? 1.0 - p.x : p.x, p.y > 0.5 ? 1.0 - p.y : p.y);
   else if (uMirror >= 3) {
     float asp = uRes.x / uRes.y;
     float n = uMirror == 3 ? 6.0 : 8.0, seg = 6.28318 / n;
-    vec2 c = (uv - 0.5) * vec2(asp, 1.0);
+    vec2 c = (p - 0.5) * vec2(asp, 1.0);
     float r = length(c), a = mod(atan(c.y, c.x), seg);
     a = abs(a - seg * 0.5);
     p = r * vec2(cos(a), sin(a)) / vec2(asp, 1.0) + 0.5;
   }
-  o = vec4(texture(uTex, p).rgb, 1.0);
+  vec3 col = texture(uTex, p).rgb;
+  if (d > 0.001) {
+    col.r = mix(col.r, texture(uTex, p + vec2(d * 0.006, 0.0)).r, 0.7);    // chroma bleed
+    col = mix(col, vec3(dot(col, vec3(0.299, 0.587, 0.114))), d * 0.75);  // colour drains out
+    col += (h2(uv * uRes + fr) - 0.5) * d * 0.3;                          // snow
+    col = mix(col, vec3(0.9), step(1.0 - d * 0.04, h1(line * 3.1 + fr * 7.7)) * 0.8); // dropouts
+    if (d > 0.5) col *= smoothstep(0.0, 0.03, p.y);                       // rolling bar
+  }
+  o = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
