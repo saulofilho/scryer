@@ -456,6 +456,10 @@ function applyLook(name) {
   msg(L.note);
 }
 lookSel.onchange = () => applyLook(lookSel.value);
+
+// ?look=moving-inward opens with that look applied.
+const startLook = new URLSearchParams(location.search).get('look')?.replace(/-/g, ' ');
+if (startLook && LOOKS[startLook]) { lookSel.value = startLook; applyLook(startLook); }
 $('#clear').onclick = clearLoop;
 
 // ---------------------------------------------------------------- keys

@@ -1,45 +1,141 @@
 # SCRYER
 
-A browser feedback visualizer: two video channels, an analog-style feedback loop on the GPU, audio-reactive modulation, and a recorder that feeds its own output back in.
+**A feedback visualizer for the browser.** It has two video channels, an analog-style feedback loop running on the GPU, modulation that follows the music, and a recorder whose clips you can feed back in as sources.
 
-No build step. Serve the folder and open it:
+![SCRYER cycling through its five looks](docs/img/scryer.gif)
+
+No install and no build step. Serve the folder, open it, press **Mic**.
 
 ```bash
-python3 -m http.server 8987 --directory scryer
+python3 -m http.server 8987
 ```
 
-## Signal path
+Then open <http://localhost:8987>. To open straight into a look, add `?look=` to the address, for example <http://localhost:8987/?look=moving-inward>.
 
-```
-channel A (generator | webcam | video | image | clip) ─┐
-                                                          ├─ A↔B mix ─ luma key ─┐
-channel B (same choices) ────────────────────────────────┘                       │
-                                                                                   ▼
-          ┌──────────── last frame ── zoom+steps / rotate / drift / warp / tear / smear ── rgb split / hue / bands ── blend ──┐
-          └──────────────────────────────────── ping-pong half-float buffers ◄───────────────────────────────┘
-                                                                                   │
-                                                     desync ── mirror / kaleidoscope ── screen, output window, recorder
-```
-
-- **Generators:** rings, spectrum, blob, grid, goo, diamonds, neon, static, scope. They read the spectrum and waveform from a 512×2 texture.
-- **Loop:** Feedback sets how long trails last. Smear moves the picture along its own brightness slope. Bands redraws brightness as colour contours. Tear slides horizontal slices. RGB split pulls red ahead and blue behind. Steps makes rows zoom by different amounts, so trails come out as stairs.
-- **Output:** Desync imitates analog video losing its sync: lines jitter, the picture rolls, colour drains out, snow and dropouts appear.
-- **Modulation:** every parameter is `base + amount × source × range`. The sources are bass, mid, high, level and two LFOs. Audio bands auto-range, so any input level uses the full 0..1.
-- **Re-sampling:** Rec captures the output as WebM, with audio when an input is active. The clip lands in the library and can go into either channel.
-- **MIDI:** press MIDI, then Learn. Click a row, then move a knob. The mappings are kept in localStorage.
-- **Slots:** keys 1–4 load a slot, Shift+1–4 saves one.
+---
 
 ## Looks
 
-The look menu has starting points, each made after studying one Sleepy Circuits video pack. No footage from the packs is used: the looks are SCRYER's own generators and settings.
+The **look…** menu in the top bar has five starting points. Each one came from studying a video pack in the [Sleepy Circuits](https://sleepycircuits.com) collection. SCRYER uses no footage from the packs: every look is built from SCRYER's own generators and settings, and you can take it anywhere from there.
 
-| Look | Studied from | What it borrows |
+| | |
+|---|---|
+| ![goopy](docs/img/look-goopy.jpg) | ![moving inward](docs/img/look-moving-inward.jpg) |
+| **goopy** · `?look=goopy`<br>Melting contour bands in saturated red, green, blue and magenta. Studied from *Goopy Gradients* by particlesintowaves. | **moving inward** · `?look=moving-inward`<br>Mirrored shapes that shrink toward the centre, leaving stepped rainbow outlines. Studied from *Moving Inward* by Mystic Circuits. |
+| ![red green blue](docs/img/look-red-green-blue.jpg) | ![de-synced](docs/img/look-de-synced.jpg) |
+| **red green blue** · `?look=red-green-blue`<br>Thin neon chevrons with the red, green and blue channels pulled apart. Studied from *Red Green Blue* by Kid Kadian. | **de-synced** · `?look=de-synced`<br>Analog video losing its sync: jittering lines, a rolling picture, snow and dropouts. Studied from *De-Synced* by mute.fx. |
+| ![organized noise](docs/img/look-organized-noise.jpg) | |
+| **organized noise** · `?look=organized-noise`<br>1-bit noise fields: sparse specks, dense static, horizontal dashes. Studied from *Organized Noise* by particlesintowaves. | |
+
+These stills were captured with no audio input. With music playing, the looks pulse: zoom, split, tear and desync are modulated by the bass and level.
+
+---
+
+## The interface
+
+![The SCRYER interface](docs/img/interface.jpg)
+
+- **Top bar:** audio input (mic or a file), record, a clean output window for a second screen, fullscreen, MIDI, four preset slots, looks, random and clear.
+- **Picture:** what the audience sees. You can drop a video, an image or an audio file straight onto it.
+- **Deck, under the picture:** the source for channels A and B, plus live meters for the audio bands and the two LFOs.
+- **Clips:** everything you record lands here. **→ A** and **→ B** send a clip back into a channel, and **save** downloads it.
+- **Panel on the right:** every parameter is one row with four controls:
+
+  `name · base value · modulation source · modulation amount`
+
+  Once a row has a source, its name turns green and a pink mark on the slider shows the live value. Double-click a slider to reset it.
+
+---
+
+## How it works
+
+```
+ channel A ─┐   generators · webcam · video · image · recorded clip
+            ├─ A↔B crossfade ─ luma key ─┐
+ channel B ─┘                            │ inject
+                                         ▼
+      ┌─► last frame ─► zoom · steps · rotate · drift · warp · tear · smear
+      │                 ─► rgb split · hue shift · bands · fade ─► blend
+      │                                                              │
+      └────────────── ping-pong half-float framebuffers ◄────────────┘
+                                         │
+                          desync ─► mirror / kaleidoscope
+                                         │
+                         screen · output window · recorder
+```
+
+Each frame takes four WebGL2 passes, each drawn as one fullscreen triangle:
+
+1. **Channels.** A and B each render their source into a texture. Generators read the spectrum and waveform from a 512×2 texture that is refreshed every frame.
+2. **Feedback.** The previous frame is resampled with zoom, rotation and displacement, faded, then blended with the A/B mix. It renders into half-float buffers, so long trails fade smoothly instead of banding.
+3. **Present.** Optional desync damage and mirror or kaleidoscope folding, then the result goes to the screen.
+4. **Record.** `canvas.captureStream()` feeds both the output window and the WebM recorder.
+
+The audio bands are **auto-ranging**. Each band tracks a floor that drops at once and rises slowly, and a peak that jumps at once and falls slowly. So a quiet mic and a loud line input both use the full 0–1 range.
+
+### Generators
+
+| Name | What it draws |
+|---|---|
+| `rings` | Concentric rings, bent by the mids and brightened by the spectrum |
+| `spectrum` | Radial spectrum bars mirrored around a ring that grows with the bass |
+| `blob` | Domain-warped noise thresholded into a blob that swells with the bass |
+| `grid` | A perspective grid scrolling toward the viewer |
+| `goo` | Twice-warped noise painted as saturated RGB contour bands |
+| `diamonds` | Mirrored diamonds shrinking inward with stepped outlines and a glossy core |
+| `neon` | Thin V and X lines, with each colour channel running slightly late |
+| `static` | 1-bit noise: sparse when quiet, dense when loud. **Scale** stretches it into dashes |
+| `scope` | The waveform drawn as three glowing traces |
+
+### Parameters
+
+| Group | Parameter | What it does |
 |---|---|---|
-| goopy | Goopy Gradients — particlesintowaves | melting RGB/magenta contour bands |
-| moving inward | Moving Inward — Mystic Circuits | mirrored shapes, stepped rainbow trails |
-| red green blue | Red Green Blue — Kid Kadian | thin neon lines with R, G, B pulled apart |
-| de-synced | De-Synced — mute.fx | analog sync loss, grey snow, rolling picture |
-| organized noise | Organized Noise — particlesintowaves | 1-bit noise fields: specks, static, dashes |
+| Loop | Feedback | How long trails last (0 = none) |
+| | Zoom | Positive pushes trails outward, negative pulls them in |
+| | Rotate · Drift | Spin, and a slow wander of the whole loop |
+| | Hue shift | Rotates the colour of the trails each frame |
+| | Warp | Sine-wave displacement |
+| | Smear | Moves the picture along its own brightness slope, which makes it look melted |
+| | Bands | Redraws brightness as colour contours |
+| | Tear | Slides random horizontal slices sideways |
+| | RGB split | Red runs ahead, blue lags behind (negative flips the direction) |
+| | Steps | Rows further from the middle zoom harder, so trails come out as stairs |
+| Mix | Inject | How much of the A/B mix enters the loop each frame |
+| | Luma key | Lets in only the parts of the source brighter than this, measured on the strongest channel |
+| | A ↔ B | Crossfade between the two channels |
+| | Blend | mix · add · lighten · difference |
+| Output | Desync | Line jitter, block jumps, colour drain, snow and dropouts. Past 0.5 the picture also rolls |
+| | Mirror | off · mirror x · mirror xy · kaleido 6 · kaleido 8 |
+| Channels | Speed · Scale | Per-channel animation speed and size |
+| LFOs | Rate · Shape | sine · tri · saw · square · random (sample and hold) |
+
+Every value is computed as `base + amount × source × range` and clamped to the parameter's limits. The sources are **bass**, **mid**, **high**, **level**, **lfo1** and **lfo2**.
+
+---
+
+## Playing it
+
+| Key | Action |
+|---|---|
+| `R` | Start or stop recording |
+| `X` | Clear the loop |
+| `F` | Fullscreen the picture |
+| `O` | Open the output window (double-click it to go fullscreen on a projector) |
+| `Z` | Random settings |
+| `1`–`4` | Load a slot. `Shift` + `1`–`4` saves the current state into it |
+
+**Re-sampling.** Record a few seconds, send the clip into a channel, and record again. Each pass runs the picture through the loop once more, as on the hardware video loopers that inspired this.
+
+**MIDI.** Press **MIDI**, then **Learn**. Click a row, then turn a knob on your controller. The mapping is remembered in this browser, and the CC number appears in the row's corner.
+
+**Sources.** In a channel menu, *webcam* asks for the camera and *load file…* takes a video or an image. Recorded clips and loaded files appear under *Library*.
+
+### Browser support
+
+SCRYER needs a browser with WebGL2, so any current Chrome, Edge, Firefox or Safari. The mic, webcam and MIDI only work on `localhost` or over HTTPS. Web MIDI works in Chrome and Edge, but Safari does not have it.
+
+---
 
 ## Files
 
@@ -47,8 +143,13 @@ The look menu has starting points, each made after studying one Sleepy Circuits 
 |---|---|
 | `index.html`, `style.css` | Interface |
 | `output.html` | Clean output window, fed by `canvas.captureStream()` |
-| `js/main.js` | WebGL2 passes, sources, UI, recorder, MIDI, slots |
+| `js/main.js` | WebGL2 passes, sources, UI, recorder, MIDI, slots, looks |
 | `js/shaders.js` | All GLSL: generators, media fit, feedback, present |
 | `js/audio.js` | Mic and file input, analyser, auto-ranging bands |
 | `js/params.js` | Parameter table, LFOs, modulation matrix |
 | `js/looks.js` | The five starting looks |
+| `docs/img/` | The images in this README, all captured from SCRYER itself |
+
+## Credits
+
+SCRYER is a study inspired by the [Hypno 2](https://sleepycircuits.com/hypno-2-audio-visualizer-w-pi5) by Sleepy Circuits, a hardware audio visualizer and video re-sampler. It is not affiliated with Sleepy Circuits. The looks are named after the video packs they were studied from, and credit goes to those packs' artists: particlesintowaves, Mystic Circuits, Kid Kadian and mute.fx.
