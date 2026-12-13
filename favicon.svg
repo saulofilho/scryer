@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- SCRYER: nested diamonds shrinking inward, one per modulation-source colour -->
+  <rect width="64" height="64" rx="14" fill="#08080b"/>
+  <g fill="none" stroke-width="3.4" stroke-linejoin="round">
+    <path d="M32 7 57 32 32 57 7 32Z" stroke="#ff4f8b"/>
+    <path d="M32 13.5 50.5 32 32 50.5 13.5 32Z" stroke="#ffb547"/>
+    <path d="M32 20 44 32 32 44 20 32Z" stroke="#47d7ff"/>
+  </g>
+  <path d="M32 25.5 38.5 32 32 38.5 25.5 32Z" fill="#b4ff4a"/>
+</svg>

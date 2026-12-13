@@ -4,6 +4,8 @@
 
 ![SCRYER cycling through its five looks](docs/img/scryer.gif)
 
+**Open it:** <https://saulofilho.github.io/scryer/>
+
 No install and no build step. Serve the folder, open it, press **Mic**.
 
 ```bash
