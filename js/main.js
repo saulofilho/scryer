@@ -7,7 +7,16 @@ const W = 1280, H = 720;
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
-const msg = (t) => { $('#msg').textContent = t; };
+let toastT = 0;
+const msg = (t) => {
+  const el = $('#msg');
+  clearTimeout(toastT);
+  if (!t) { el.classList.remove('show'); return; }
+  el.textContent = t;
+  el.classList.add('show');
+  toastT = setTimeout(() => el.classList.remove('show'), 3200);
+};
+const hudLook = (t) => { $('#hudLook').textContent = t; };
 
 // ---------------------------------------------------------------- GL
 const canvas = $('#out');
@@ -104,28 +113,85 @@ const channels = [
 // ---------------------------------------------------------------- panel
 const panel = $('#panel');
 const rows = {};
-const selEls = {};
+const segs = {};
 let learning = false;
 let learnId = null;
 
+const AMT = { min: -1, max: 1 };
+const pct = (v, p) => (v - p.min) / (p.max - p.min);
+const fmt = (v, p) => (p.max - p.min >= 10 ? v.toFixed(1) : v.toFixed(2)).replace(/^-(0\.0+)$/, '$1');
+
+// Fill from zero for bipolar ranges, from the left edge otherwise.
+function paintFader(f, v, p) {
+  const z = p.min < 0 && p.max > 0 ? pct(0, p) : 0;
+  const x = pct(v, p);
+  f.style.setProperty('--l', Math.min(z, x));
+  f.style.setProperty('--w', Math.abs(x - z));
+}
+
+const WAVES = {
+  sine: 'M1 6Q5.5-2 10 6T19 6',
+  tri: 'M1 10 5.5 2 10 10 14.5 2 19 10',
+  saw: 'M1 10 9 2V10L17 2V10',
+  square: 'M1 10V2H6V10H11V2H16V10H19',
+  random: 'M1 7H4V2H8V9H12V4H16V10H19',
+};
+const SHORT = { 'mirror x': 'x', 'mirror xy': 'xy', 'kaleido 6': 'k6', 'kaleido 8': 'k8', difference: 'diff' };
+
+function makeSeg(id, d) {
+  const seg = document.createElement('div');
+  seg.className = 'seg fill';
+  seg.setAttribute('role', 'group');
+  seg.setAttribute('aria-label', d.label);
+  seg.innerHTML = d.options.map((o) => `<button type="button" data-v="${o}" title="${o}">${
+    WAVES[o] ? `<svg class="wave" viewBox="0 0 20 12"><path d="${WAVES[o]}"/></svg>` : (SHORT[o] || o)}</button>`).join('');
+  const set = (v) => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+  seg.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    selects[id] = b.dataset.v;
+    set(b.dataset.v);
+  };
+  segs[id] = { set };
+  return seg;
+}
+
+function paintRow(r, setInputs) {
+  const st = mods.state[r.p.id];
+  if (setInputs) { r.base.value = st.base; r.src.value = st.src; r.amt.value = st.amt; }
+  paintFader(r.fader, st.base, r.p);
+  paintFader(r.amtF, st.amt, AMT);
+  r.row.dataset.src = st.src;
+  r.row.classList.toggle('modded', st.src !== 'none');
+  r.val.textContent = fmt(st.src === 'none' ? st.base : mods.values[r.p.id], r.p);
+  if (r.p.id === 'xfade') syncXfade();
+}
+
 for (const [gid, gname] of GROUPS) {
   const sec = document.createElement('section');
+  sec.dataset.g = gid;
   sec.innerHTML = `<h3>${gname}</h3>`;
   panel.append(sec);
   for (const p of PARAMS.filter((p) => p.group === gid)) {
     const row = document.createElement('div');
     row.className = 'row';
     row.innerHTML = `<span class="name">${p.label}</span>
-      <div class="slider"><input type="range" class="base" min="${p.min}" max="${p.max}" step="0.001"><i class="mark"></i></div>
-      <select class="src" title="modulation source">${MOD_SOURCES.map((s) => `<option value="${s}">${s === 'none' ? '—' : s}</option>`).join('')}</select>
-      <input type="range" class="amt" min="-1" max="1" step="0.01" title="modulation amount (double-click resets)">`;
+      <div class="fader base"><div class="track"><i class="fill"></i><i class="ghost"></i></div><input type="range" min="${p.min}" max="${p.max}" step="0.001" aria-label="${p.label}"></div>
+      <output class="val"></output>
+      <select class="src" aria-label="${p.label}: modulation source">${MOD_SOURCES.map((s) => `<option value="${s}">${s === 'none' ? 'mod' : s}</option>`).join('')}</select>
+      <div class="fader amt" title="modulation amount (double-click resets)"><div class="track"><i class="fill"></i></div><input type="range" min="-1" max="1" step="0.01" aria-label="${p.label}: modulation amount"></div>`;
     const st = mods.state[p.id];
-    const r = { row, p, base: row.querySelector('.base'), src: row.querySelector('.src'), amt: row.querySelector('.amt'), mark: row.querySelector('.mark') };
-    r.base.oninput = () => { st.base = +r.base.value; };
-    r.base.ondblclick = () => { st.base = p.def; r.base.value = p.def; };
-    r.src.onchange = () => { st.src = r.src.value; if (st.src !== 'none' && st.amt === 0) { st.amt = 0.3; r.amt.value = 0.3; } row.classList.toggle('modded', st.src !== 'none'); };
-    r.amt.oninput = () => { st.amt = +r.amt.value; };
-    r.amt.ondblclick = () => { st.amt = 0; r.amt.value = 0; };
+    const r = {
+      row, p,
+      fader: row.querySelector('.fader.base'), base: row.querySelector('.fader.base input'),
+      val: row.querySelector('.val'), src: row.querySelector('.src'),
+      amtF: row.querySelector('.fader.amt'), amt: row.querySelector('.fader.amt input'),
+    };
+    r.base.oninput = () => { st.base = +r.base.value; paintRow(r); };
+    r.base.ondblclick = () => { st.base = p.def; paintRow(r, true); };
+    r.src.onchange = () => { st.src = r.src.value; if (st.src !== 'none' && st.amt === 0) st.amt = 0.3; paintRow(r, true); };
+    r.amt.oninput = () => { st.amt = +r.amt.value; paintRow(r); };
+    r.amt.ondblclick = () => { st.amt = 0; paintRow(r, true); };
     row.addEventListener('pointerdown', (e) => {
       if (!learning) return;
       e.preventDefault();
@@ -140,30 +206,130 @@ for (const [gid, gname] of GROUPS) {
   for (const [id, d] of Object.entries(SELECT_DEFS).filter(([, d]) => d.group === gid)) {
     const row = document.createElement('div');
     row.className = 'row sel';
-    row.innerHTML = `<span class="name">${d.label}</span><select>${d.options.map((o) => `<option>${o}</option>`).join('')}</select>`;
-    const s = row.querySelector('select');
-    s.onchange = () => { selects[id] = s.value; };
-    selEls[id] = s;
+    row.innerHTML = `<span class="name">${d.label}</span>`;
+    row.append(makeSeg(id, d));
     sec.append(row);
   }
 }
 
+// The deck crossfader is a second handle on the A ↔ B parameter.
+const xf = $('#xf');
+const xfFader = xf.closest('.fader');
+function syncXfade() {
+  const st = mods.state.xfade;
+  xf.value = st.base;
+  xfFader.classList.toggle('live', st.src !== 'none');
+  xfFader.dataset.src = st.src;
+}
+xf.oninput = () => { mods.state.xfade.base = +xf.value; paintRow(rows.xfade, true); };
+xf.ondblclick = () => { mods.state.xfade.base = 0.5; paintRow(rows.xfade, true); };
+
 function syncUI() {
-  for (const id in rows) {
-    const r = rows[id], st = mods.state[id];
-    r.base.value = st.base;
-    r.src.value = st.src;
-    r.amt.value = st.amt;
-    r.row.classList.toggle('modded', st.src !== 'none');
-  }
-  for (const id in selEls) selEls[id].value = selects[id];
+  for (const id in rows) paintRow(rows[id], true);
+  for (const id in segs) segs[id].set(selects[id]);
 }
 syncUI();
 
-// ---------------------------------------------------------------- meters
+// ---------------------------------------------------------------- analyzer
+const scope = $('#scope');
+const sctx = scope.getContext('2d');
+const css = getComputedStyle(document.documentElement);
+const COL = Object.fromEntries(['bass', 'mid', 'high', 'level', 'lfo1', 'lfo2', 'faint', 'dim']
+  .map((k) => [k, css.getPropertyValue(`--${k}`).trim()]));
 const METERS = ['bass', 'mid', 'high', 'level', 'lfo1', 'lfo2'];
-$('#meters').innerHTML = METERS.map((m) => `<div class="m"><span>${m}</span><b><i data-m="${m}"></i></b></div>`).join('');
-const meterEls = Object.fromEntries(METERS.map((m) => [m, document.querySelector(`[data-m="${m}"]`)]));
+const BARS = 56;
+const spec = new Float32Array(BARS);
+const peak = Object.fromEntries(METERS.map((k) => [k, 0]));
+let specGrad = null;
+let scopeW = 0;
+
+function drawScope() {
+  const dpr = devicePixelRatio || 1;
+  const w = scope.clientWidth, h = scope.clientHeight;
+  if (scope.width !== Math.round(w * dpr) || scope.height !== Math.round(h * dpr)) {
+    scope.width = Math.round(w * dpr);
+    scope.height = Math.round(h * dpr);
+    scopeW = 0;
+  }
+  const c = sctx;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const pad = 14, top = 26, base = h - pad;
+  const meterW = 30, metersW = METERS.length * meterW;
+  const specW = w - metersW - pad * 3;
+  if (scopeW !== w) {
+    scopeW = w;
+    specGrad = c.createLinearGradient(pad, 0, pad + specW, 0);
+    specGrad.addColorStop(0, COL.bass);
+    specGrad.addColorStop(0.45, COL.mid);
+    specGrad.addColorStop(1, COL.high);
+  }
+  c.font = '500 9px ui-monospace, Menlo, monospace';
+  c.textBaseline = 'middle';
+  c.fillStyle = COL.faint;
+  c.fillText('SPECTRUM', pad, 13);
+  c.fillText('MOD SOURCES', pad * 2 + specW, 13);
+
+  // log-spaced spectrum bars
+  const bw = specW / BARS;
+  const f = audio.fft;
+  c.fillStyle = specGrad;
+  for (let i = 0; i < BARS; i++) {
+    const b0 = Math.round(Math.pow(380, i / BARS));
+    const b1 = Math.max(b0 + 1, Math.round(Math.pow(380, (i + 1) / BARS)));
+    let s = 0;
+    for (let k = b0; k < b1; k++) s += f[k];
+    const v = s / (b1 - b0) / 255;
+    spec[i] = Math.max(v, spec[i] * 0.88);
+    const bh = Math.max(1.5, spec[i] * (base - top));
+    c.globalAlpha = 0.35 + spec[i] * 0.65;
+    c.fillRect(pad + i * bw + 1, base - bh, Math.max(1, bw - 2), bh);
+  }
+  c.globalAlpha = 1;
+  const mid = (top + base) / 2, amp = (base - top) / 2;
+  if (audio.active) {
+    // waveform, faint, over the bars
+    c.strokeStyle = 'rgba(236,232,223,0.28)';
+    c.lineWidth = 1;
+    c.beginPath();
+    for (let i = 0; i < 128; i++) {
+      const x = pad + (i / 127) * specW;
+      const y = mid + ((audio.wave[i * 4] - 128) / 128) * amp;
+      if (i) c.lineTo(x, y); else c.moveTo(x, y);
+    }
+    c.stroke();
+  } else {
+    const label = 'no audio input — press Mic or drop a file';
+    const tw = c.measureText(label).width + 20, cx = pad + specW / 2;
+    c.fillStyle = 'rgba(255,255,255,0.04)';
+    c.beginPath();
+    c.roundRect(cx - tw / 2, mid - 11, tw, 22, 11);
+    c.fill();
+    c.fillStyle = COL.dim;
+    c.textAlign = 'center';
+    c.fillText(label, cx, mid + 0.5);
+    c.textAlign = 'left';
+  }
+
+  // one column per modulation source, with a falling peak cap
+  METERS.forEach((k, i) => {
+    const v = k.startsWith('lfo') ? mods.src[k] : audio.bands[k];
+    peak[k] = Math.max(v, peak[k] - 0.012);
+    const x = pad * 2 + specW + i * meterW;
+    const cw = meterW - 12, H = base - top - 12;
+    c.fillStyle = 'rgba(255,255,255,0.05)';
+    c.fillRect(x, top, cw, H);
+    c.fillStyle = COL[k];
+    c.globalAlpha = 0.9;
+    c.fillRect(x, top + H * (1 - v), cw, H * v);
+    c.globalAlpha = 1;
+    c.fillRect(x, top + H * (1 - peak[k]) - 1, cw, 2);
+    c.fillStyle = COL.faint;
+    c.textAlign = 'center';
+    c.fillText(k === 'level' ? 'lvl' : k.replace('lfo', 'lf'), x + cw / 2, base - 2);
+    c.textAlign = 'left';
+  });
+}
 
 // ---------------------------------------------------------------- sources
 function fillSourceSelect(ch) {
@@ -264,7 +430,7 @@ function uploadMedia(item, frame) {
 async function startAudio(fn) {
   try {
     await fn();
-    $('#astatus').textContent = audio.label;
+    audioStatus();
     $('#hint').hidden = true;
   } catch (e) {
     msg(`Audio: ${e.message}`);
@@ -273,11 +439,22 @@ async function startAudio(fn) {
 $('#mic').onclick = () => startAudio(() => audio.mic());
 $('#afile').onclick = () => $('#audioIn').click();
 $('#audioIn').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) startAudio(() => audio.file(f)); };
-$('#aoff').onclick = () => { audio.stop(); $('#astatus').textContent = 'off'; };
+$('#aoff').onclick = () => { audio.stop(); audioStatus(); };
+function audioStatus() {
+  const s = $('#astatus');
+  s.classList.toggle('live', audio.active);
+  s.querySelector('span').textContent = audio.active ? audio.label : 'no input';
+  $('#mic').setAttribute('aria-pressed', String(audio.active && audio.label === 'mic'));
+  $('#afile').setAttribute('aria-pressed', String(audio.active && audio.label !== 'mic'));
+  $('#aoff').setAttribute('aria-pressed', String(!audio.active));
+}
+audioStatus();
 
 // ---------------------------------------------------------------- record / resample
 let rec = null;
+let recStart = 0;
 let clipCount = 0;
+const mmss = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function toggleRec() {
   if (rec) { rec.stop(); return; }
   const stream = canvas.captureStream(30);
@@ -289,15 +466,21 @@ function toggleRec() {
   rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
   rec.onstop = () => {
     stream.getVideoTracks().forEach((t) => t.stop());
-    addClip(new Blob(chunks, { type: mime }), mime);
+    addClip(new Blob(chunks, { type: mime }), mime, (performance.now() - recStart) / 1000);
     rec = null;
     $('#rec').classList.remove('on');
+    $('#rec span').textContent = 'Rec';
+    $('#hudRec').hidden = true;
+    $('.hud').classList.remove('keep');
   };
   rec.start(250);
+  recStart = performance.now();
   $('#rec').classList.add('on');
+  $('#hudRec').hidden = false;
+  $('.hud').classList.add('keep');
 }
 
-function addClip(blob, mime) {
+function addClip(blob, mime, secs) {
   const url = URL.createObjectURL(blob);
   const name = `clip-${String(++clipCount).padStart(2, '0')}`;
   const el = document.createElement('video');
@@ -306,10 +489,22 @@ function addClip(blob, mime) {
   el.play().catch(() => {});
   const i = addLibrary({ name, el });
   const ext = mime.includes('mp4') ? 'mp4' : 'webm';
+  // a second, small player as the card's moving thumbnail
+  const thumb = document.createElement('video');
+  Object.assign(thumb, { src: url, muted: true, loop: true, playsInline: true, autoplay: true });
+  thumb.addEventListener('ended', () => { thumb.currentTime = 0; thumb.play(); });
   const li = document.createElement('li');
-  li.innerHTML = `<span>${name}</span><button data-ch="0">→ A</button><button data-ch="1">→ B</button><a href="${url}" download="scryer-${name}.${ext}">save</a>`;
-  li.querySelectorAll('button').forEach((b) => { b.onclick = () => setChannel(channels[+b.dataset.ch], `lib:${i}`); });
-  $('#clips').append(li);
+  li.className = 'clip';
+  li.innerHTML = `<div class="meta">${name}<span>${mmss(secs)}</span></div>
+    <div class="acts"><button data-ch="0" title="Play in channel A">→ A</button><button data-ch="1" title="Play in channel B">→ B</button>
+    <a href="${url}" download="scryer-${name}.${ext}" title="Download"><svg><use href="#i-save"/></svg>Save</a></div>`;
+  li.prepend(thumb);
+  li.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => { setChannel(channels[+b.dataset.ch], `lib:${i}`); msg(`${name} → channel ${b.dataset.ch === '0' ? 'A' : 'B'}`); };
+  });
+  $('#clips .empty')?.remove();
+  $('#clips').prepend(li);
+  msg(`Recorded ${name}. Send it into a channel to re-sample it.`);
 }
 $('#rec').onclick = toggleRec;
 
@@ -410,6 +605,10 @@ function useSlot(i, save) {
     msg(`Saved slot ${i + 1}`);
   } else if (slots[i]) {
     restore(slots[i]);
+    hudLook(`slot ${i + 1}`);
+    lookSel.value = '';
+    slotBtns[i].classList.add('hit');
+    setTimeout(() => slotBtns[i].classList.remove('hit'), 400);
     msg(`Slot ${i + 1}`);
   }
 }
@@ -431,6 +630,8 @@ function randomize() {
   selects.blend = pick(SELECT_DEFS.blend.options);
   selects.mirror = Math.random() < 0.5 ? 'off' : pick(SELECT_DEFS.mirror.options);
   syncUI();
+  hudLook('random');
+  lookSel.value = '';
 }
 function clearLoop() {
   for (const t of fb) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fbo); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -439,7 +640,7 @@ $('#rand').onclick = randomize;
 
 // Looks: reset to defaults, then apply the look's values.
 const lookSel = $('#look');
-lookSel.innerHTML = `<option value="">look…</option>${Object.keys(LOOKS).map((k) => `<option>${k}</option>`).join('')}`;
+lookSel.innerHTML = `<option value="">custom</option>${Object.keys(LOOKS).map((k) => `<option>${k}</option>`).join('')}`;
 function applyLook(name) {
   const L = LOOKS[name];
   if (!L) return;
@@ -453,6 +654,7 @@ function applyLook(name) {
   syncUI();
   refreshSources();
   clearLoop();
+  hudLook(name);
   msg(L.note);
 }
 lookSel.onchange = () => applyLook(lookSel.value);
@@ -546,15 +748,20 @@ function loop(now) {
   draw();
   fbIndex = 1 - fbIndex;
 
-  // UI
-  for (const m of METERS) {
-    const val = m.startsWith('lfo') ? mods.src[m] : audio.bands[m];
-    meterEls[m].style.transform = `scaleX(${val.toFixed(3)})`;
-  }
+  // UI: analyzer, live values on modulated rows, input glow, record timer, fps
+  drawScope();
   for (const id in rows) {
-    const r = rows[id];
     if (mods.state[id].src === 'none') continue;
-    r.mark.style.left = `${((v[id] - r.p.min) / (r.p.max - r.p.min)) * 100}%`;
+    const r = rows[id];
+    r.fader.style.setProperty('--m', pct(v[id], r.p));
+    if (frame % 3 === 0) r.val.textContent = fmt(v[id], r.p);
+  }
+  xfFader.style.setProperty('--m', v.xfade);
+  $('#astatus').style.setProperty('--lv', audio.bands.level.toFixed(2));
+  if (rec) {
+    const t = mmss((now - recStart) / 1000);
+    $('#rec span').textContent = t;
+    $('#hudRec').textContent = `● rec ${t}`;
   }
   fpsT += dt; fpsN++;
   if (fpsT > 0.5) { $('#fps').textContent = `${Math.round(fpsN / fpsT)} fps`; fpsT = 0; fpsN = 0; }

@@ -35,15 +35,16 @@ These stills were captured with no audio input. With music playing, the looks pu
 
 ![The SCRYER interface](docs/img/interface.jpg)
 
-- **Top bar:** audio input (mic or a file), record, a clean output window for a second screen, fullscreen, MIDI, four preset slots, looks, random and clear.
-- **Picture:** what the audience sees. You can drop a video, an image or an audio file straight onto it.
-- **Deck, under the picture:** the source for channels A and B, plus live meters for the audio bands and the two LFOs.
-- **Clips:** everything you record lands here. **→ A** and **→ B** send a clip back into a channel, and **save** downloads it.
-- **Panel on the right:** every parameter is one row with four controls:
+- **Top bar:** audio input (mic, file or off, with a dot that glows with the level), the look menu, record (it turns into a timer while recording), a clean output window for a second screen, fullscreen, MIDI and Learn, four preset slots (a dot marks a filled one), random and clear.
+- **Picture:** what the audience sees, framed by a small HUD that appears on hover and stays up while recording: the current look, frame rate and record time. Messages show briefly as a toast. You can drop a video, an image or an audio file straight onto it.
+- **Deck:** the source for channels A and B, with a crossfader between them. The crossfader is a second handle on the A ↔ B parameter.
+- **Analyzer:** a log-scale spectrum with the waveform over it, and one column per modulation source (bass, mid, high, level, both LFOs) with a falling peak cap. Each source has a colour, and that colour is used everywhere the source appears.
+- **Clips:** each recording becomes a card with a moving thumbnail, its length, **→ A** / **→ B** to send it back into a channel, and **Save**.
+- **Panel on the right:** one row per parameter:
 
-  `name · base value · modulation source · modulation amount`
+  `name · fader · live value · mod source · mod amount`
 
-  Once a row has a source, its name turns green and a pink mark on the slider shows the live value. Double-click a slider to reset it.
+  Faders fill from zero, so bipolar ones like Zoom or RGB split grow left or right from the middle. Picking a source turns the pill that source's colour and shows a small amount fader. A glowing tick on the main fader, and the number beside it, follow the modulated value live. Short choices (Blend, Mirror, LFO shapes) are segmented buttons, and the LFO shapes are drawn as little waveforms. Double-click any fader to reset it.
 
 ---
 

@@ -7,57 +7,101 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-mic" viewBox="0 0 16 16"><rect x="5.5" y="1.5" width="5" height="8.5" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/></symbol>
+      <symbol id="i-note" viewBox="0 0 16 16"><path d="M6 12V3.2l7-1.6v8.6"/><circle cx="4.4" cy="12" r="1.6"/><circle cx="11.4" cy="10.2" r="1.6"/></symbol>
+      <symbol id="i-off" viewBox="0 0 16 16"><path d="M8 2v5"/><path d="M4.6 4.2a5 5 0 1 0 6.8 0"/></symbol>
+      <symbol id="i-screen" viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5"/><path d="M5.5 14.5h5M8 11.5v3"/></symbol>
+      <symbol id="i-full" viewBox="0 0 16 16"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"/></symbol>
+      <symbol id="i-midi" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><circle cx="5" cy="7" r=".6"/><circle cx="8" cy="5" r=".6"/><circle cx="11" cy="7" r=".6"/><circle cx="6" cy="10" r=".6"/><circle cx="10" cy="10" r=".6"/></symbol>
+      <symbol id="i-learn" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.5"/><path d="M8 1v2.5M8 12.5V15M1 8h2.5M12.5 8H15"/></symbol>
+      <symbol id="i-dice" viewBox="0 0 16 16"><rect x="2" y="2" width="12" height="12" rx="3"/><circle cx="5.5" cy="5.5" r=".9"/><circle cx="10.5" cy="10.5" r=".9"/><circle cx="8" cy="8" r=".9"/></symbol>
+      <symbol id="i-clear" viewBox="0 0 16 16"><path d="M3.2 6.5A5 5 0 1 1 3 9.5"/><path d="M2.5 2.5v4h4"/></symbol>
+      <symbol id="i-save" viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></symbol>
+    </defs>
+  </svg>
+
   <header class="bar">
     <div class="brand"><b>SCRYER</b><span>feedback visualizer</span></div>
-    <div class="group">
-      <span class="lbl">audio</span>
-      <button id="mic">Mic</button>
-      <button id="afile">File…</button>
-      <button id="aoff">Off</button>
-      <span id="astatus" class="dim">off</span>
+
+    <div class="cluster" aria-label="Audio input">
+      <div class="seg" id="audioSeg">
+        <button id="mic" title="Listen to the microphone"><svg><use href="#i-mic"/></svg>Mic</button>
+        <button id="afile" title="Play an audio file"><svg><use href="#i-note"/></svg>File</button>
+        <button id="aoff" title="Stop listening"><svg><use href="#i-off"/></svg></button>
+      </div>
+      <span class="status" id="astatus"><i></i><span>no input</span></span>
     </div>
-    <div class="group">
-      <button id="rec" title="R">● Rec</button>
-      <button id="outwin" title="O">Output window</button>
-      <button id="fs" title="F">Fullscreen</button>
+
+    <label class="picker" title="Starting points after five video packs">
+      <span>Look</span>
+      <select id="look"></select>
+    </label>
+
+    <div class="cluster">
+      <button id="rec" class="rec" title="Record the output (R)"><i></i><span>Rec</span></button>
+      <button id="outwin" class="icon" title="Clean output window (O)"><svg><use href="#i-screen"/></svg></button>
+      <button id="fs" class="icon" title="Fullscreen (F)"><svg><use href="#i-full"/></svg></button>
     </div>
-    <div class="group">
-      <button id="midi">MIDI</button>
-      <button id="learn" disabled>Learn</button>
+
+    <div class="cluster">
+      <button id="midi" title="Connect MIDI controllers"><svg><use href="#i-midi"/></svg>MIDI</button>
+      <button id="learn" title="Map a knob: click a row, then move the knob" disabled><svg><use href="#i-learn"/></svg>Learn</button>
     </div>
-    <div class="group">
-      <span class="lbl">slots</span>
-      <button class="slot">1</button><button class="slot">2</button><button class="slot">3</button><button class="slot">4</button>
-      <select id="look" title="starting points after five video packs"></select>
-      <button id="rand" title="Z">Random</button>
-      <button id="clear" title="X">Clear</button>
+
+    <div class="cluster slots" aria-label="Preset slots">
+      <button class="slot" title="Load slot 1 (1) · Shift-click saves">1</button>
+      <button class="slot" title="Load slot 2 (2) · Shift-click saves">2</button>
+      <button class="slot" title="Load slot 3 (3) · Shift-click saves">3</button>
+      <button class="slot" title="Load slot 4 (4) · Shift-click saves">4</button>
+      <button id="rand" class="icon" title="Random settings (Z)"><svg><use href="#i-dice"/></svg></button>
+      <button id="clear" class="icon" title="Clear the loop (X)"><svg><use href="#i-clear"/></svg></button>
     </div>
-    <span id="msg" class="dim"></span>
-    <span id="fps" class="dim"></span>
   </header>
 
   <main>
     <section class="stage">
       <div class="screen">
         <canvas id="out"></canvas>
+        <div class="hud">
+          <span class="chip" id="hudLook">custom</span>
+          <span class="hud-right"><span class="chip rec-chip" id="hudRec" hidden></span><span class="chip" id="fps">— fps</span></span>
+        </div>
+        <div class="toast" id="msg" role="status"></div>
         <div id="hint" class="hint">Press <b>Mic</b> or drop an audio file here so the picture listens.</div>
       </div>
+
       <div class="deck">
-        <label class="chan"><span class="tag">A</span><select id="srcA"></select></label>
-        <div class="meters" id="meters"></div>
-        <label class="chan"><span class="tag">B</span><select id="srcB"></select></label>
+        <div class="chan" data-ch="A">
+          <span class="tag">A</span>
+          <label class="picker wide"><span>Source</span><select id="srcA"></select></label>
+        </div>
+        <div class="xfade">
+          <span>A</span>
+          <div class="fader xf"><div class="track"><i class="fill"></i><i class="ghost"></i></div><input type="range" id="xf" min="0" max="1" step="0.001" aria-label="Crossfade A to B"></div>
+          <span>B</span>
+        </div>
+        <div class="chan" data-ch="B">
+          <span class="tag">B</span>
+          <label class="picker wide"><span>Source</span><select id="srcB"></select></label>
+        </div>
       </div>
+
+      <canvas id="scope" class="analyzer" aria-label="Audio spectrum and modulation sources"></canvas>
+
       <div class="clips">
-        <h3>Clips <span class="dim">record the output, then feed it back in</span></h3>
-        <ul id="clips"></ul>
+        <h3>Clips <span>record the output, then feed it back in</span></h3>
+        <ul id="clips"><li class="empty">Nothing recorded yet. Press <kbd>R</kbd> to record.</li></ul>
       </div>
     </section>
     <aside class="panel" id="panel"></aside>
   </main>
 
   <footer class="keys">
-    R record · X clear · F fullscreen · O output · Z random · 1–4 slots, Shift+1–4 saves ·
-    drop a video, image or audio file on the picture · double-click a slider to reset it
+    <span><kbd>R</kbd> record</span><span><kbd>X</kbd> clear</span><span><kbd>F</kbd> fullscreen</span>
+    <span><kbd>O</kbd> output</span><span><kbd>Z</kbd> random</span><span><kbd>1</kbd>–<kbd>4</kbd> slots, <kbd>Shift</kbd> saves</span>
+    <span>drop a video, image or audio file on the picture</span><span>double-click a fader to reset it</span>
   </footer>
 
   <input type="file" id="fileIn" accept="video/*,image/*" hidden>
