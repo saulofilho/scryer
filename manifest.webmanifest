@@ -1,0 +1,18 @@
+{
+  "id": "/scryer/",
+  "name": "SCRYER",
+  "short_name": "SCRYER",
+  "description": "A feedback visualizer that runs in your browser: two video channels, a GPU feedback loop, audio-reactive modulation, re-sampling and MIDI.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#08080b",
+  "theme_color": "#08080b",
+  "categories": ["music", "graphics"],
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
